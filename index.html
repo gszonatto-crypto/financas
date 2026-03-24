@@ -1,0 +1,146 @@
+import { useState, useEffect } from "react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
+
+import { initializeApp } from "firebase/app";
+import { getFirestore, collection, addDoc, onSnapshot } from "firebase/firestore";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyC-xvkmuYZy6IPUXJUkaB-SqaqBWRtwR8o",
+  authDomain: "financas-casal-7d65f.firebaseapp.com",
+  projectId: "financas-casal-7d65f",
+  storageBucket: "financas-casal-7d65f.firebasestorage.app",
+  messagingSenderId: "452058900441",
+  appId: "1:452058900441:web:365fa5845c2c0c95bddbc8",
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+export default function FinanceApp() {
+  const [transactions, setTransactions] = useState([]);
+  const [desc, setDesc] = useState("");
+  const [value, setValue] = useState("");
+  const [category, setCategory] = useState("Alimentação");
+  const [person, setPerson] = useState("Você");
+  const [goal, setGoal] = useState(1000);
+
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, "financas"), (snap) => {
+      setTransactions(snap.docs.map(doc => doc.data()));
+    });
+    return () => unsub();
+  }, []);
+
+  const addTransaction = async () => {
+    if (!desc || !value) return;
+    await addDoc(collection(db, "financas"), {
+      desc,
+      value: parseFloat(value),
+      category,
+      person,
+      date: new Date().toLocaleDateString()
+    });
+    setDesc("");
+    setValue("");
+  };
+
+  const total = transactions.reduce((a, t) => a + t.value, 0);
+
+  const totalPorPessoa = (p) =>
+    transactions.filter(t => t.person === p).reduce((a, t) => a + t.value, 0);
+
+  const voce = totalPorPessoa("Você");
+  const ela = totalPorPessoa("Ela");
+
+  const diferenca = voce - ela;
+
+  const categorias = ["Alimentação", "Transporte", "Contas", "Lazer", "Outros"];
+
+  const dadosGrafico = categorias.map(cat => ({
+    name: cat,
+    value: transactions
+      .filter(t => t.category === cat && t.value < 0)
+      .reduce((a, t) => a + Math.abs(t.value), 0)
+  }));
+
+  const progresso = Math.min((total / goal) * 100, 100);
+
+  return (
+    <div className="p-4 max-w-md mx-auto">
+      <h1 className="text-2xl font-bold mb-4">💰 Finanças do Casal</h1>
+
+      <Card className="mb-4">
+        <CardContent className="p-4">
+          <Input placeholder="Descrição" value={desc} onChange={(e) => setDesc(e.target.value)} className="mb-2" />
+          <Input placeholder="Valor (+/-)" value={value} onChange={(e) => setValue(e.target.value)} type="number" className="mb-2" />
+
+          <select className="w-full mb-2 p-2 text-black" value={category} onChange={(e) => setCategory(e.target.value)}>
+            {categorias.map((c, i) => <option key={i}>{c}</option>)}
+          </select>
+
+          <select className="w-full mb-2 p-2 text-black" value={person} onChange={(e) => setPerson(e.target.value)}>
+            <option>Você</option>
+            <option>Ela</option>
+          </select>
+
+          <Button onClick={addTransaction}>Adicionar</Button>
+        </CardContent>
+      </Card>
+
+      <Card className="mb-4">
+        <CardContent className="p-4">
+          <h2>Saldo Total: R$ {total.toFixed(2)}</h2>
+          <p>Você: R$ {voce.toFixed(2)}</p>
+          <p>Ela: R$ {ela.toFixed(2)}</p>
+
+          {diferenca > 0 && <p>Ela te deve ~ R$ {Math.abs(diferenca/2).toFixed(2)}</p>}
+          {diferenca < 0 && <p>Você deve ~ R$ {Math.abs(diferenca/2).toFixed(2)}</p>}
+        </CardContent>
+      </Card>
+
+      <Card className="mb-4">
+        <CardContent className="p-4">
+          <h2>🎯 Meta do casal</h2>
+          <Input type="number" value={goal} onChange={(e)=>setGoal(e.target.value)} className="mb-2" />
+          <div className="w-full bg-gray-200 h-4 rounded">
+            <div className="bg-green-500 h-4 rounded" style={{ width: progresso + "%" }}></div>
+          </div>
+          <p>{progresso.toFixed(0)}% atingido</p>
+        </CardContent>
+      </Card>
+
+      <Card className="mb-4">
+        <CardContent className="p-4">
+          <h2>📊 Gastos</h2>
+          <ResponsiveContainer width="100%" height={200}>
+            <PieChart>
+              <Pie data={dadosGrafico} dataKey="value" nameKey="name" outerRadius={80}>
+                {dadosGrafico.map((_, i) => <Cell key={i} />)}
+              </Pie>
+            </PieChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4">
+          <h2>Transações</h2>
+          {transactions.map((t, i) => (
+            <div key={i} className="border-b py-2 text-sm">
+              <div className="flex justify-between">
+                <span>{t.desc}</span>
+                <span>{t.value}</span>
+              </div>
+              <div className="text-xs opacity-70">{t.category} • {t.person} • {t.date}</div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <p className="text-center text-xs mt-4">🔄 Tempo real entre vocês 💖</p>
+    </div>
+  );
+}
